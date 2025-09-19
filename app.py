@@ -31,12 +31,12 @@ def setup_db():
             item = Item(item_id=101, item_code='SAKE-101', name='純米大吟醸 720ml')
             db.add(item)
             
-            # Add initial stock
+            # Add initial stock for today
             initial_stock = StockMove(item_id=101, stock_increment=100, date=date.today())
             db.add(initial_stock)
             
             db.commit()
-            print("Initial item and stock (100 units) for item_id 101 added.")
+            print(f"Initial item and stock (100 units) for item_id 101 added for date: {date.today()}.")
         else:
             print("Initial data for item_id 101 already exists.")
 
@@ -45,9 +45,8 @@ def setup_db():
 
 
 def _get_current_stock(db: Session, item_id: int, target_date: date) -> int:
-    """Internal function to get current stock for an item."""
+    """Internal function to get current stock for an item on a specific date."""
     
-    # The query is complex, so we use text() for clarity and correctness.
     query = text("""
         SELECT
             IFNULL((SELECT sum_stock_increment FROM stock_moves_history WHERE item_id = :item_id AND date = :yesterday), 0)
@@ -63,51 +62,56 @@ def _get_current_stock(db: Session, item_id: int, target_date: date) -> int:
     return result or 0
 
 @app.command()
-def get_stock(item_id: int = typer.Option(..., "--item-id")):
-    """Gets the current calculated stock for an item."""
+def get_stock(item_id: int = typer.Option(..., "--item-id"), target_date_str: str = typer.Option(str(date.today()), "--date", help="Target date in YYYY-MM-DD format.")):
+    """Gets the current calculated stock for an item on a specific date."""
     db: Session = next(get_db())
     try:
-        stock_level = _get_current_stock(db, item_id, date.today())
-        print(f"Calculated stock for item {item_id}: {stock_level}")
+        target_date = date.fromisoformat(target_date_str)
+        stock_level = _get_current_stock(db, item_id, target_date)
+        print(f"Calculated stock for item {item_id} on {target_date_str}: {stock_level}")
     finally:
         db.close()
 
 @app.command()
-def add_stock(item_id: int = typer.Option(..., "--item-id"), quantity: int = typer.Option(..., "--quantity")):
-    """Adds stock (inbound) for an item."""
+def add_stock(item_id: int = typer.Option(..., "--item-id"), quantity: int = typer.Option(..., "--quantity"), target_date_str: str = typer.Option(str(date.today()), "--date", help="Target date in YYYY-MM-DD format.")):
+    """Adds stock (inbound) for an item on a specific date."""
     db: Session = next(get_db())
     try:
-        movement = StockMove(item_id=item_id, stock_increment=quantity, date=date.today())
+        target_date = date.fromisoformat(target_date_str)
+        movement = StockMove(item_id=item_id, stock_increment=quantity, date=target_date)
         db.add(movement)
         db.commit()
-        print(f"Successfully added {quantity} units to item {item_id}.")
+        print(f"Successfully added {quantity} units to item {item_id} on {target_date_str}.")
     finally:
         db.close()
 
 @app.command()
-def remove_stock_check(item_id: int = typer.Option(..., "--item-id"), quantity: int = typer.Option(..., "--quantity")):
-    """Removes stock (outbound) after checking the available amount from the application side."""
+def remove_stock_check(item_id: int = typer.Option(..., "--item-id"), quantity: int = typer.Option(..., "--quantity"), target_date_str: str = typer.Option(str(date.today()), "--date", help="Target date in YYYY-MM-DD format.")):
+    """Removes stock (outbound) with an app-side check on a specific date."""
     db: Session = next(get_db())
     try:
-        current_stock = _get_current_stock(db, item_id, date.today())
-        print(f"Current stock is {current_stock}. Trying to remove {quantity}.")
+        target_date = date.fromisoformat(target_date_str)
+        current_stock = _get_current_stock(db, item_id, target_date)
+        print(f"Current stock on {target_date_str} is {current_stock}. Trying to remove {quantity}.")
         
         if current_stock >= quantity:
-            movement = StockMove(item_id=item_id, stock_increment=-quantity, date=date.today())
+            movement = StockMove(item_id=item_id, stock_increment=-quantity, date=target_date)
             db.add(movement)
             db.commit()
-            print(f"Successfully removed {quantity} units from item {item_id}.")
+            print(f"Successfully removed {quantity} units from item {item_id} on {target_date_str}.")
         else:
             print(f"Failed to remove stock: Insufficient stock. Available: {current_stock}, Required: {quantity}.")
     finally:
         db.close()
 
 @app.command()
-def remove_stock_atomic(item_id: int = typer.Option(..., "--item-id"), quantity: int = typer.Option(..., "--quantity")):
-    """Removes stock (outbound) using a single atomic INSERT...SELECT query."""
+def remove_stock_atomic(item_id: int = typer.Option(..., "--item-id"), quantity: int = typer.Option(..., "--quantity"), target_date_str: str = typer.Option(str(date.today()), "--date", help="Target date in YYYY-MM-DD format.")):
+    """Removes stock (outbound) atomically on a specific date."""
     db: Session = next(get_db())
     try:
-        # This query performs the check and insert in one atomic, non-locking operation.
+        target_date = date.fromisoformat(target_date_str)
+        yesterday = target_date - timedelta(days=1)
+
         query = text("""
             INSERT INTO stock_moves (item_id, stock_increment, date)
             SELECT :item_id, :quantity, :today
@@ -127,22 +131,19 @@ def remove_stock_atomic(item_id: int = typer.Option(..., "--item-id"), quantity:
             ), 0) >= :abs_quantity;
         """)
         
-        today = date.today()
-        yesterday = today - timedelta(days=1)
-        
         result = db.execute(query, {
             "item_id": item_id,
             "quantity": -quantity,
-            "today": today,
+            "today": target_date,
             "yesterday": yesterday,
             "abs_quantity": quantity
         })
         db.commit()
         
         if result.rowcount > 0:
-            print(f"Successfully removed {quantity} units from item {item_id} (atomic).")
+            print(f"Successfully removed {quantity} units from item {item_id} on {target_date_str} (atomic).")
         else:
-            print(f"Failed to remove stock (atomic): Insufficient stock.")
+            print(f"Failed to remove stock on {target_date_str} (atomic): Insufficient stock.")
             
     finally:
         db.close()
@@ -183,8 +184,6 @@ def run_batch(target_date: str = typer.Option(..., "--date")):
     try:
         print(f"Running batch for date: {target_date}...")
         
-        # This query reads from TiFlash and performs an UPSERT.
-        # This is the core of the TiFlash Result Materialization feature.
         query = text("""
             INSERT INTO stock_moves_history (item_id, date, sum_stock_increment)
             SELECT
