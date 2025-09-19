@@ -186,16 +186,16 @@ def run_batch(target_date: str = typer.Option(..., "--date")):
         
         query = text("""
             INSERT INTO stock_moves_history (item_id, date, sum_stock_increment)
-            SELECT
+            SELECT /*+ READ_FROM_STORAGE(TIFLASH[sm]) */
                 sm.item_id,
                 :target_date AS date,
                 IFNULL((
-                    SELECT h.sum_stock_increment
+                    SELECT /*+ READ_FROM_STORAGE(TIFLASH[h]) */ h.sum_stock_increment
                     FROM stock_moves_history h
                     WHERE h.item_id = sm.item_id
                     AND h.date = :yesterday
                 ), 0) + IFNULL(SUM(sm.stock_increment), 0) AS closing_d
-            FROM stock_moves sm /*+ READ_FROM_STORAGE(TIFLASH[sm]) */
+            FROM stock_moves sm
             WHERE sm.date = :target_date
             GROUP BY sm.item_id
             ON DUPLICATE KEY UPDATE

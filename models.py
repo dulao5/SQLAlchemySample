@@ -34,7 +34,6 @@ class StockMove(Base):
 
 class StockMoveHistory(Base):
     __tablename__ = "stock_moves_history"
-    stock_moves_history_id = Column(BigInteger, autoincrement=True)
     item_id = Column(Integer, nullable=False)
     sum_stock_increment = Column(Integer, nullable=False, default=0)
     date = Column(Date, nullable=False)

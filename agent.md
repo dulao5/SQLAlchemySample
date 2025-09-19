@@ -58,7 +58,6 @@ PRIMARY KEY (date, item_id, stock_moves_id) -- 複合主キー
 
 -- 在庫移動履歴テーブル [過去の在庫情報を履歴として保存する]
 CREATE TABLE stock_moves_history (
-stock_moves_history_id BIGINT AUTO_INCREMENT,
 item_id INT NOT NULL,
 sum_stock_increment INT NOT NULL DEFAULT 0,
 date DATE NOT NULL,
