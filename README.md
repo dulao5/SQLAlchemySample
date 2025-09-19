@@ -68,7 +68,7 @@ There are two ways to handle outbound stock movements.
     A single `INSERT ... SELECT ... WHERE` query attempts the stock removal only if the condition (sufficient stock) is met. This is an atomic and non-locking approach.
     ```bash
     # Try to remove 10 units of item 101, will only succeed if stock is >= 10
-    python app.py remove-stock-atomic --item-id 101 --quantity 10
+    python app.py remove-stock-atomic --item-id 101 --quantity 10 --date 2025-09-20
     ```
 
 ### View Daily Movements
